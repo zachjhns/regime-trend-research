@@ -1,105 +1,103 @@
-# Regime-Aware Trend Pullback: systematic strategy research for prop-firm rules
+# Regime-Aware Trading Strategies Under Prop-Firm Rules
 
-This project designs, backtests and stress-tests a rules-based FX and gold trading strategy built for
-prop-firm evaluation rules (FTMO-style: +10% target, −5% daily loss limit, −10% maximum loss).
-The version that survives is then deployed as an MQL5 Expert Advisor for forward-testing on a demo account.
+Systematic research into whether a rules-based strategy, built only from public price data, can pass a prop-firm
+evaluation (+8–10% target, −5% daily loss limit, −10% maximum loss) after realistic trading costs.
 
-**Headline result.** The first version (v1) **lost money with statistical confidence** over 12 years of data.
-Diagnosing *why* led to v2, which is **positive out-of-sample but not yet statistically significant**. It is
-being forward-tested on a demo account rather than traded with real money.
+Five strategy families were tested in sequence, each one designed from what the previous one got wrong. Every rule set
+was written down before testing, chosen on 2015–2021 data only, and then run once on 2022–2026.
 
-![Cumulative R of v1 vs v2, 2015–2026](results/v1_vs_v2_cumulative_r.png)
+**Headline result.** A day-trading rule, trading the breakout of the Asian session's range at the London open in the
+direction of the daily trend, earns **+0.074R per trade on 1,468 out-of-sample trades (t = 2.41)** across EURUSD,
+GBPUSD, USDJPY and gold. That is promising but not yet proven, and it is being forward-tested on a demo account. The
+hourly trend system that came first loses money with statistical confidence, and the same breakout fails on crypto.
 
-## What this project covers
+![Cumulative R of v1, v2 and the day-trading breakout, 2015–2026](results/all_strategies_cumulative_r.png)
 
-- **Data engineering.** A decoder for Dukascopy's LZMA-compressed `.bi5` candle files, and a converter for MetaTrader 5
-  exports. The converter detects the broker's server clock ("New York close", UTC+2/UTC+3) and verifies it against an
-  independent UTC source: median difference 0.2 pips over 48,671 overlapping hours.
-- **Backtesting engine.** An event-driven Python backtester that mirrors TradingView's order rules: fills at the next
-  bar's open, a pessimistic stop-before-target rule when both are hit in the same bar, and spread plus commission on
-  every trade.
-- **Prop-firm risk layer.** Daily and total loss guards, a "headroom" rule that blocks any trade whose full stop-out could
-  breach a limit, and a **challenge simulator** that starts a fresh evaluation every month to estimate pass and fail rates.
-- **Research discipline.** In-sample 2015–2021 and out-of-sample 2022–2026. Variants and the selection rule were fixed
-  before looking at results, and every result reports t-statistics on per-trade R multiples.
-- **Deployment.** A Pine Script v6 strategy for TradingView (v1) and an MQL5 Expert Advisor for MetaTrader 5 (v2), with
-  the same rules and risk guards as the research code.
+## Strategy history
 
-## The strategy idea
+| # | Strategy | What it does | Out-of-sample result | Verdict |
+|---|---|---|---|---|
+| 1 | **v1** hourly pullback | Daily regime filter; enter 1-hour pullbacks to the 20 EMA; stop 1.5 × hourly ATR, 2R target | −0.07R, t = −2.46 (1,931 trades, 2015–2026) | Rejected |
+| 2 | Daily breakout benchmark | Textbook Donchian 20/10 with a 200-day filter, untuned | +0.02R (128 trades); −0.03R overall | No edge |
+| 3 | **v2** four-hour pullback | Same regime filter; 4-hour entries; stop 1 × daily ATR; trailing exit at 2.5 × daily ATR | +0.08R, t = 0.66 (362 trades) | Positive, weak, gold-driven |
+| 4 | **RATP day (A2)** | Asian-range breakout at the London open, with the daily trend; flat by 16:00 New York | **+0.074R, t = 2.41 (1,468 trades)** | Supported, being forward-tested |
+| 5 | Crypto day trading (C1–C4) | The same session ideas on BTCUSDT and ETHUSDT, with FTMO crypto costs | C1 −0.024R, t = −0.78; none of four passed | Rejected |
 
-1. **Read the room (daily regime).** BULL if the close is above its 200-day SMA *and* the 6-month return is positive;
-   BEAR is the mirror image; anything else means no new trades.
-2. **Enter on pullbacks** in the regime's direction only: price dips to the 20 EMA, then closes back through it above the
-   prior bar's high (below its low for shorts).
-3. **Risk** a fixed percentage per trade, with the position sized by ATR.
+"R" is profit divided by the amount risked on the trade, after spread and commission.
 
-## Results
+## The current strategy: RATP day (A2)
 
-1-hour data for EURUSD, GBPUSD, USDJPY and XAUUSD, January 2015 to November 2026, with spread and commission included.
-"R" is profit divided by the amount risked on the trade.
+1. **Read the room.** The trend is UP if yesterday's close is above its 200-day average and the 6-month return is
+   positive; DOWN is the mirror image; otherwise no trades.
+2. **Mark the Asian range:** the high and low of the 1-hour bars from 00:00 to 06:00 London time. Skip the day if the
+   range is wider than one daily ATR.
+3. **Trade the first breakout.** The first 1-hour bar between 07:00 and 10:00 London that closes outside the range is
+   the signal. Take it only if it agrees with the trend.
+4. **Stop** at the other side of the range, no target, and close the trade by 16:00 New York time at the latest.
 
-| Version | Trades | Avg R / trade | t-stat | Verdict |
-|---|---:|---:|---:|---|
-| **v1**: 1H entries, stop 1.5 × 1H ATR, 2R target | 1,931 | −0.07 | −2.46 | Loses money; statistically clear |
-| Textbook daily trend (Donchian 20/10 + SMA200) | 287 | −0.03 | −0.39 | No edge on these markets |
-| **v2**, in-sample 2015–2021 (selected variant) | 420 | +0.03 | 0.31 | Marginal |
-| **v2**, out-of-sample 2022–2026 | 362 | **+0.08** | 0.66 | Positive, not yet significant |
-
-v2 by market, out-of-sample (R per trade): XAUUSD +0.79, USDJPY +0.05, EURUSD −0.09, GBPUSD −0.29.
-
-Challenge simulator for v2 at 1% risk, with a new challenge started every month from 2022: **30 passed, 21 failed**,
-8 unfinished after a year.
+Out of sample (2022–2026): every market profitable (EURUSD +0.060R, GBPUSD +0.044R, USDJPY +0.085R, gold +0.125R),
+four of five years positive, still positive with costs doubled (+0.047R). At 0.5% risk per trade that is about 11% a
+year with a Sharpe ratio of 0.90, but the worst drawdown was −40.8R, so an evaluation started at the wrong time fails.
+Simulated evaluations with an 8% target: 39 of 59 passed at 0.5% risk, 46 of 59 at 1%.
 
 ## What the data showed
 
-1. **The regime filter was right; the exits were wrong.** In 2022 the filter classified EURUSD as a bear market with zero
-   bullish hours. v1 still lost because its 1-hour stops were only about 31% of a normal day's range, so ordinary bounces
-   inside the trend stopped trades out.
-2. **Fixing the exits changed the result's sign.** v2 uses 4-hour entries, a stop of 1 × daily ATR and a trailing exit
-   (best close − 2.5 × daily ATR). That took the same idea from −0.07R to +0.08R per trade on data it had never seen.
-3. **The edge is concentrated, which is a warning.** Most of v2's out-of-sample profit came in 2022 and from gold, while
-   GBPUSD lost in every version tested. One market's bull run is not proof of skill.
-4. **Breadth beats tuning.** With about 30–40 trades per market per year, confirming a 0.1R edge takes roughly 500 or more
-   trades. Adding markets (indices, commodities) is a better next step than adjusting parameters.
+1. **The regime filter was right; v1's exits were wrong.** Hourly stops were about 31% of a normal day's range, so
+   ordinary noise stopped trades out. Wider, daily-ATR stops turned the same idea positive (v2).
+2. **Timing matters more than the entry signal.** Breakouts only pay when they come from the quiet Asian session into the
+   London open, when there is enough movement to beat costs. Costs are about 3% of each trade's risk for A2.
+3. **Edges fade.** The crypto breakout earned +0.076R per trade (t = 2.80) in 2017–2021 and lost money after that.
+4. **Proving a small edge takes time.** With a standard deviation of 1.17R per trade, confirming +0.074R at t = 2 needs
+   about 1,000 trades. The forward test checks that live trading matches the backtest rather than proving the edge.
 
 ## Repository layout
 
 ```
 src/
-  regime_pullback.py    v1 rules + event-driven backtester + challenge logic
-  research.py           costs, statistics, component tests, portfolio challenge simulator
-  v2_daily_trend.py     textbook daily trend benchmark (Donchian 20/10 + SMA200)
-  v2_research.py        v2 engine (daily regime, 4H entries, daily-ATR stops, trailing exits)
-  convert_mt5.py        MT5 "Export Bars" -> clean UTC CSV, with clock verification
-  decode_dukascopy.py   Dukascopy .bi5 (LZMA) hourly candles -> CSV
-mt5/RATP_v2.mq5         MetaTrader 5 Expert Advisor (v2) for demo forward-testing
-tradingview/ratp_v1.pine  TradingView strategy (v1)
-results/                derived statistics and charts (no raw price data)
-RULEBOOK.md             plain-English rules, settings and setup notes
-data/README.md          how to get the price data
+  regime_pullback.py      v1 rules, event-driven backtester, challenge logic
+  research.py             costs, statistics, component tests, challenge simulator
+  v2_daily_trend.py       daily breakout benchmark (Donchian 20/10 + SMA200)
+  v2_research.py          v2 four-hour pullback, variants A-D
+  day_research.py         day trading on forex and gold, variants A1, A2, B1, B2
+  crypto_day_research.py  day trading on BTC and ETH, variants C1-C4 (includes the data download)
+  convert_mt5.py          MT5 "Export Bars" -> clean UTC CSV, with clock verification
+  decode_dukascopy.py     Dukascopy .bi5 (LZMA) hourly candles -> CSV
+mt5/
+  RATP_v2.mq5             MetaTrader 5 Expert Advisor, v2 (swing)
+  RATP_day.mq5            MetaTrader 5 Expert Advisor, day-trading version (A2)
+tradingview/
+  ratp_v1.pine            TradingView strategy, v1
+  ratp_day.pine           TradingView indicator, day-trading version, with alerts
+results/                  summary statistics and charts (no raw price data)
+RULEBOOK.md               plain-English rules and setup notes for v1 and v2
+data/README.md            how to get the price data
 ```
 
 ## Reproducing the results
 
 ```bash
 pip install -r requirements.txt
-# 1. export 1-hour bars from MT5 into data/raw/ (see data/README.md)
+# forex and gold: export 1-hour bars from MT5 into data/raw/ (see data/README.md)
 python3 src/convert_mt5.py data/raw/*.csv --out data/clean
-# 2. v1 baseline, component tests and challenge simulator (in-sample ends 2021-12-31)
-python3 src/research.py data/clean 2021-12-31
-# 3. daily trend benchmark
-python3 src/v2_daily_trend.py data/clean
-# 4. v2: compare variants on 2015-2021, then one out-of-sample check of the chosen variant
-python3 src/v2_research.py data/clean select
-python3 src/v2_research.py data/clean C
+python3 src/research.py data/clean 2021-12-31        # v1 and its component tests
+python3 src/v2_daily_trend.py data/clean             # daily benchmark
+python3 src/v2_research.py data/clean select         # v2 variants, 2015-2021
+python3 src/v2_research.py data/clean C              # v2 out-of-sample check
+python3 src/day_research.py data/clean select        # day-trading variants, 2015-2021
+python3 src/day_research.py data/clean A2            # A2 out-of-sample check
+# crypto
+python3 src/crypto_day_research.py download data/crypto
+python3 src/crypto_day_research.py select data/crypto
+python3 src/crypto_day_research.py C1 data/crypto
 ```
 
 ## Limitations
 
-- Four markets is a narrow universe, and every v2 t-statistic is below 1.
-- Costs are estimates (about 0.3 pip spread plus $5 per lot commission on FX). Swap and overnight financing are not modelled.
-- The challenge simulator books each trade's result on its exit day, so it understates intraday drawdowns.
-- Hourly bars cannot show which of stop or target was hit first within a bar; the backtester assumes the stop (pessimistic).
+- About 20 rule configurations were tried in total, so one t = 2.4 result could still be luck; a stricter bar is t ≈ 3.
+- A2 lost money in-sample (mainly 2015–2019) and has worked since 2020, which suggests it depends on volatile markets.
+- Costs are estimates; swaps, slippage at the London open and news-related spread widening are not modelled.
+- Hourly bars cannot show whether a stop or target was hit first within a bar; the backtester assumes the stop.
+- Funded prop accounts restrict trading around high-impact news; the live versions still need a news filter.
 
 ---
 Built with AI-assisted development (Anthropic's Claude). Research and educational use only; not financial advice.
