@@ -1,0 +1,5 @@
+variant,rules,is_trades,is_avg_r,is_t_stat,oos_trades,oos_avg_r,oos_t_stat
+A1,Asian-range breakout,4956,0.000,-0.01,,,
+A2,Asian-range breakout + daily trend filter (chosen),2053,0.006,0.23,1468,0.074,2.41
+B1,London-to-New-York momentum,2555,0.000,-0.02,,,
+B2,London-to-New-York momentum + daily trend filter,1048,-0.006,-0.22,,,

@@ -1,0 +1,5 @@
+variant,rules,is_trades,is_avg_r,is_t_stat,oos_trades,oos_avg_r,oos_t_stat
+C1,Asian-range breakout (chosen),1248,0.076,2.80,1483,-0.024,-0.78
+C2,Asian-range breakout + daily trend filter,525,0.081,1.95,693,-0.011,-0.26
+C3,US-open momentum,1155,0.048,1.82,1371,0.014,0.48
+C4,US-open momentum + daily trend filter,493,0.112,2.69,644,0.032,0.77
