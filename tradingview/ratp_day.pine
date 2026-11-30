@@ -1,0 +1,162 @@
+//@version=6
+// RATP day - Asian-range breakout with the daily trend (signals + alerts for manual trading)
+// Rules (same as src/day_research.py, variant A2, and mt5/RATP_day.mq5):
+//   Asian range  = high/low of the 1-hour bars 00:00-06:00 London time (needs 5+ bars)
+//   Signal       = the FIRST 1-hour bar from 07:00-10:00 London that closes outside the range
+//   Filters      = range no wider than 1 x daily ATR(20); breakout in the daily trend direction
+//                  (previous day's close vs 200-day SMA and 126-day return)
+//   Trade        = enter at market when the alert arrives, stop at the other side of the range,
+//                  no target, close at 16:00 New York at the latest. One trade per market per day.
+// One alert ("Any alert() function call") covers all four markets. Use a 1-hour chart.
+indicator("RATP day - Asian range breakout", shorttitle = "RATP day", overlay = true)
+
+grpM = "Markets (one alert covers all four)"
+m1 = input.symbol("OANDA:EURUSD", "Market 1", group = grpM)
+m2 = input.symbol("OANDA:GBPUSD", "Market 2", group = grpM)
+m3 = input.symbol("OANDA:USDJPY", "Market 3", group = grpM)
+m4 = input.symbol("OANDA:XAUUSD", "Market 4", group = grpM)
+grpR = "Risk"
+accountSize = input.float(10000, "Account size (USD)", minval = 100, group = grpR)
+riskPct     = input.float(0.5, "Risk per trade (%)", minval = 0.05, maxval = 2.0, step = 0.05, group = grpR)
+grpS = "Rules"
+useTrend    = input.bool(true, "Only trade with the daily trend", group = grpS)
+maxRangeAtr = input.float(1.0, "Skip if Asian range > x daily ATR(20)", minval = 0.1, step = 0.1, group = grpS)
+
+// ---------- signal logic, evaluated on 1-hour bars of any market ----------
+f_signal() =>
+    int lh = hour(time, "Europe/London")
+    bool newDay = dayofmonth(time, "Europe/London") != dayofmonth(time[1], "Europe/London")
+    var float hi = na
+    var float lo = na
+    var int n = 0
+    var bool done = false
+    if newDay
+        hi := na
+        lo := na
+        n := 0
+        done := false
+    if lh <= 6
+        hi := na(hi) ? high : math.max(hi, high)
+        lo := na(lo) ? low : math.min(lo, low)
+        n += 1
+    int dir = 0
+    if not done and lh >= 7 and lh <= 10 and n >= 5
+        if close > hi
+            dir := 1
+            done := true
+        else if close < lo
+            dir := -1
+            done := true
+    [dir, close, hi, lo, time, n]
+
+// values of the last COMPLETED 1-hour bar (no repainting)
+f_prev() =>
+    [d, c, h, l, t, n] = f_signal()
+    [d[1], c[1], h[1], l[1], t[1]]
+
+f_daily() => [close[1], ta.sma(close, 200)[1], close[127], ta.atr(20)[1]]
+
+f_lots(string sym, float entry, float stop) =>
+    float dist = math.abs(entry - stop)
+    float riskCash = accountSize * riskPct / 100
+    bool usdBase = str.contains(sym, ":USD") or str.startswith(sym, "USD")
+    float units = usdBase ? riskCash * entry / dist : riskCash / dist
+    float lotSize = str.contains(sym, "XAU") ? 100.0 : 100000.0
+    math.floor(units / lotSize * 100) / 100
+
+f_market(string sym) =>
+    [dC, dS, dO, dA] = request.security(sym, "D", f_daily(), lookahead = barmerge.lookahead_on)
+    [sDir, sPx, sHi, sLo, sT] = request.security(sym, "60", f_prev(), lookahead = barmerge.lookahead_on)
+    int trend = dC > dS and dC > dO ? 1 : dC < dS and dC < dO ? -1 : 0
+    array<string> parts = str.split(sym, ":")
+    string name = array.get(parts, array.size(parts) - 1)
+    var int lastSig = 0
+    var bool openToday = false
+    var string status = "waiting for London open"
+    if dayofmonth(time, "Europe/London") != dayofmonth(time[1], "Europe/London")
+        status := "waiting for London open"
+        openToday := false
+    string msg = ""
+    int act = 0
+    float stopOut = 0.0
+    float lotsOut = 0.0
+    int dir = nz(sDir)
+    int sigTime = nz(sT)
+    if dir != 0 and sigTime != lastSig
+        lastSig := sigTime
+        float width = sHi - sLo
+        bool wideOk = not na(dA) and width <= maxRangeAtr * dA
+        bool trendOk = not useTrend or trend == dir
+        if wideOk and trendOk
+            float stop = dir == 1 ? sLo : sHi
+            float lots = f_lots(sym, sPx, stop)
+            openToday := true
+            act := dir
+            stopOut := stop
+            lotsOut := lots
+            status := (dir == 1 ? "BUY" : "SELL") + " | stop " + str.tostring(stop, "#.#####") + " | " + str.tostring(lots, "#.##") + " lots"
+            msg := (dir == 1 ? "BUY " : "SELL ") + name + " now (~" + str.tostring(sPx, "#.#####") + ")" +
+                 " | stop " + str.tostring(stop, "#.#####") + " | size " + str.tostring(lots, "#.##") + " lots (risk $" +
+                 str.tostring(accountSize * riskPct / 100, "#") + ") | no target, close by 16:00 New York"
+        else
+            status := "breakout skipped (" + (na(dA) ? "no daily data" : not wideOk ? "range too wide" : "against the trend") + ")"
+    if openToday and hour(time, "America/New_York") == 16
+        act := 2
+        msg := "CLOSE your " + name + " trade now if it is still open (16:00 New York, end of day)"
+        openToday := false
+        status := "day over"
+    [trend, status, name, msg, act, stopOut, lotsOut]
+
+[t1, s1, n1, a1, x1, p1, q1] = f_market(m1)
+[t2, s2, n2, a2, x2, p2, q2] = f_market(m2)
+[t3, s3, n3, a3, x3, p3, q3] = f_market(m3)
+[t4, s4, n4, a4, x4, p4, q4] = f_market(m4)
+
+// one combined alert message per bar for all markets
+string allMsg = ""
+for m in array.from(a1, a2, a3, a4)
+    if m != ""
+        allMsg := allMsg + (allMsg == "" ? "RATP day: " : "\n") + m
+if allMsg != ""
+    alert(allMsg, alert.freq_once_per_bar)
+
+// hidden values for a plot-based alert (works on any TradingView plan, saved script or not)
+// action codes: 1 = BUY, -1 = SELL, 2 = CLOSE (end of day), 0 = nothing
+plot(x1 != 0 or x2 != 0 or x3 != 0 or x4 != 0 ? 1 : 0, "Alert trigger", display = display.none)
+plot(x1, "M1 action", display = display.none)
+plot(p1, "M1 stop", display = display.none)
+plot(q1, "M1 lots", display = display.none)
+plot(x2, "M2 action", display = display.none)
+plot(p2, "M2 stop", display = display.none)
+plot(q2, "M2 lots", display = display.none)
+plot(x3, "M3 action", display = display.none)
+plot(p3, "M3 stop", display = display.none)
+plot(q3, "M3 lots", display = display.none)
+plot(x4, "M4 action", display = display.none)
+plot(p4, "M4 stop", display = display.none)
+plot(q4, "M4 lots", display = display.none)
+
+// ---------- chart drawing for the market on screen ----------
+[cDir, cPx, cHi, cLo, cT, cN] = f_signal()
+int chartLh = hour(time, "Europe/London")
+bool showRange = chartLh >= 7 and chartLh <= 15 and cN >= 5
+plot(showRange ? cHi : na, "Asian high", color.new(color.teal, 0), 2, plot.style_linebr)
+plot(showRange ? cLo : na, "Asian low", color.new(color.orange, 0), 2, plot.style_linebr)
+bgcolor(chartLh <= 6 ? color.new(color.blue, 92) : na, title = "Asian session")
+plotshape(cDir == 1, "Breakout up", shape.triangleup, location.belowbar, color.teal, size = size.small)
+plotshape(cDir == -1, "Breakout down", shape.triangledown, location.abovebar, color.orange, size = size.small)
+
+var table tb = table.new(position.top_right, 3, 5, bgcolor = color.new(color.black, 15), border_width = 1)
+f_row(int r, string nm, int tr, string st) =>
+    table.cell(tb, 0, r, nm, text_color = color.white)
+    table.cell(tb, 1, r, tr == 1 ? "UP - buys only" : tr == -1 ? "DOWN - sells only" : "no trend",
+               text_color = tr == 1 ? color.lime : tr == -1 ? color.red : color.gray)
+    table.cell(tb, 2, r, st, text_color = color.white)
+if barstate.islast
+    table.cell(tb, 0, 0, "RATP day", text_color = color.white)
+    table.cell(tb, 1, 0, "Trend", text_color = color.white)
+    table.cell(tb, 2, 0, "Today", text_color = color.white)
+    f_row(1, n1, t1, s1)
+    f_row(2, n2, t2, s2)
+    f_row(3, n3, t3, s3)
+    f_row(4, n4, t4, s4)
