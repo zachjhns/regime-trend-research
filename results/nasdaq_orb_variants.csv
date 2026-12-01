@@ -1,0 +1,5 @@
+variant,rules,is_trades,is_avg_r,is_t_stat,is_median_stop_pts,oos_trades,oos_avg_r,oos_t_stat,oos_median_stop_pts
+N1,"stop beyond entry candle, 2R target",1343,-1.433,-6.700,2.000,1030,-1.002,-7.300,7.100
+N2,"stop beyond entry candle, hold to 15:55",1343,-0.301,-0.300,2.000,1030,-1.107,-6.200,7.100
+N3,"stop at other side of opening range, 2R target",1404,-0.041,-1.740,43.100,1045,0.017,0.630,131.400
+N4,"stop at other side of opening range, hold to 15:55",1404,-0.042,-1.630,43.100,1045,0.022,0.680,131.400
