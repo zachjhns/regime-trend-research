@@ -100,7 +100,7 @@ Results (costs included), variant chosen on 2015–2021 only and then checked on
 ### Running RATP_v2 on the FundingPips free trial (you switch it on; it trades the demo account)
 1. In MT5 logged into the trial, click **IDE** (MetaEditor) → File → New → Expert Advisor (template) →
    name it `RATP_v2` → Finish. Select all the template text and replace it with the contents of `RATP_v2.mq5`.
-2. Press **Compile** (F7). It should say "0 errors". If not, send the error lines to Claude.
+2. Press **Compile** (F7). It should say "0 errors". If not, double-click the first error to jump to the line it points to.
 3. Back in MT5: open charts for XAUUSD, USDJPY and EURUSD. From the Navigator (Expert Advisors), drag
    RATP_v2 onto each chart. In its settings set *Starting balance* = 50000, *Risk per trade* = 0.5.
 4. Turn on the **Algo Trading** button in the toolbar. Each chart shows the regime and status in the top-left.
